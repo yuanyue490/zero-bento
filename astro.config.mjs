@@ -6,6 +6,7 @@ import UnoCSS from "@unocss/astro";
 import icon from "astro-icon";
 
 import solidJs from "@astrojs/solid-js";
+import react from "@astrojs/react";
 import { remarkReadingTime } from "./src/lib/remark-reading-time.mjs";
 
 import svelte from "@astrojs/svelte";
@@ -22,6 +23,7 @@ export default defineConfig({
       ],
     }),
     solidJs(),
+    react(),
     UnoCSS({ injectReset: true }),
     icon(),
     svelte(),

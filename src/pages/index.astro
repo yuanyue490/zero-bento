@@ -4,6 +4,7 @@ import { getCollection } from "astro:content";
 import HomeSidebar from "../components/home/HomeSidebar.astro";
 import AboutModal from "../components/home/AboutModal.astro";
 import HeroIdentity from "../components/home/HeroIdentity.astro";
+import PortraitRipple from "../components/home/PortraitRipple.astro";
 import ProfilePanel from "../components/home/ProfilePanel.astro";
 import SelectedWorks from "../components/home/SelectedWorks.astro";
 import HomeFooter from "../components/home/HomeFooter.astro";
@@ -41,7 +42,7 @@ const thoughts = posts.slice(0, 3).map((post) => ({
   <main class="home-page">
     <div class="home-page__visual" aria-hidden="true">
       <div class="home-page__portrait-glow"></div>
-      <img src={homeHero.portraitImage} alt="" class="home-page__portrait" />
+      <PortraitRipple image={homeHero.portraitImage} />
     </div>
 
     <section class="home-page__left">
@@ -118,20 +119,6 @@ const thoughts = posts.slice(0, 3).map((post) => ({
     overflow: hidden;
   }
 
-  .home-page__portrait {
-    position: absolute;
-    left: 32%;
-    bottom: 0;
-    width: auto;
-    height: 100svh;
-    min-height: 42rem;
-    max-width: none;
-    object-fit: contain;
-    object-position: bottom center;
-    filter: drop-shadow(0 0 70px rgba(80, 96, 210, 0.22));
-    opacity: 0.94;
-  }
-
   .home-page__portrait-glow {
     position: absolute;
     left: 34%;
@@ -184,13 +171,6 @@ const thoughts = posts.slice(0, 3).map((post) => ({
       padding-right: 2rem;
     }
 
-    .home-page__portrait {
-      left: 38%;
-      width: auto;
-      min-width: 0;
-      opacity: 0.74;
-    }
-
     .home-page__portrait-glow {
       left: 30%;
       opacity: 0.72;
@@ -221,19 +201,6 @@ const thoughts = posts.slice(0, 3).map((post) => ({
       gap: 2rem;
     }
 
-    .home-page__portrait {
-      top: 3.95rem;
-      left: auto;
-      right: -7rem;
-      bottom: auto;
-      width: 31rem;
-      height: auto;
-      min-height: 0;
-      max-height: none;
-      min-width: 0;
-      opacity: 0.36;
-    }
-
     .home-page__portrait-glow {
       left: auto;
       right: -12rem;
@@ -253,13 +220,6 @@ const thoughts = posts.slice(0, 3).map((post) => ({
 
     .home-page__right {
       grid-template-columns: 1fr;
-    }
-
-    .home-page__portrait {
-      top: 3.85rem;
-      right: -8.5rem;
-      width: min(28rem, 118vw);
-      opacity: 0.26;
     }
 
     .home-page__portrait-glow {

@@ -13,8 +13,12 @@
     "@astrojs/netlify": "^6.0.1",
     "@astrojs/rss": "^4.0.10",
     "@astrojs/sitemap": "^3.2.1",
+    "@astrojs/react": "^4.2.0",
     "@astrojs/solid-js": "^5.0.1",
     "@astrojs/svelte": "^7.0.2",
+    "gradient-shimmer": "^0.1.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
     "@iconify-json/ri": "^1.2.1",
     "@rive-app/canvas": "^2.21.6",
     "astro": "^5.1.1",
@@ -30,6 +34,8 @@
     "svelte": "^5.15.0"
   },
   "devDependencies": {
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
     "@unocss/astro": "^0.63.4",
     "@unocss/postcss": "^0.63.4",
     "@unocss/preset-uno": "^0.63.4",

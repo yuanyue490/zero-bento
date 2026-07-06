@@ -1,0 +1,423 @@
+---
+interface Props {
+  image: string;
+  alt?: string;
+}
+
+const { image, alt = "" } = Astro.props;
+---
+
+<div class="portrait-ripple home-page__portrait" data-portrait-ripple>
+  <img
+    src={image}
+    alt={alt}
+    class="portrait-ripple__image"
+    data-portrait-ripple-img
+    decoding="async"
+    fetchpriority="high"
+  />
+  <canvas
+    class="portrait-ripple__canvas"
+    data-portrait-ripple-canvas
+    aria-hidden="true"></canvas>
+</div>
+
+<script>
+  // 主视觉水波扰动：鼠标划过时向 shader 注入 ripple 中心，
+  // fragment shader 用多个环形波叠加做 UV 位移采样 portrait 纹理。
+  const VERT = `
+    attribute vec2 aPos;
+    varying vec2 vUv;
+    void main() {
+      vUv = aPos * 0.5 + 0.5;
+      gl_Position = vec4(aPos, 0.0, 1.0);
+    }
+  `;
+
+  const MAX_RIPPLES = 16;
+
+  const FRAG = `
+    precision highp float;
+
+    #define MAX_RIPPLES ${MAX_RIPPLES}
+    #define LIFESPAN 1.8
+    #define SPEED 0.42
+    #define FREQ 30.0
+    #define INTENSITY 0.0042
+
+    varying vec2 vUv;
+    uniform sampler2D uTex;
+    uniform vec2 uAspect;
+    uniform int uCount;
+    uniform vec3 uRipples[MAX_RIPPLES];
+
+    void main() {
+      vec2 uv = vUv;
+      vec2 offset = vec2(0.0);
+      vec2 p = uv * uAspect;
+
+      for (int i = 0; i < MAX_RIPPLES; i++) {
+        if (i >= uCount) break;
+        vec3 r = uRipples[i];
+        vec2 center = r.xy * uAspect;
+        float age = r.z;
+
+        vec2 dir = p - center;
+        float dist = length(dir);
+        float radius = age * SPEED;
+        // 波纹环宽随时间小幅扩大，模拟波峰在传播中变宽变缓
+        float band = 0.10 + age * 0.06;
+
+        float envelope = exp(- pow(dist - radius, 2.0) / (band * band));
+        float wave = sin((dist - radius) * FREQ);
+        // 出生淡入 + 生命末期淡出，避免瞬时突兀
+        float birthFade = smoothstep(0.0, 0.06, age);
+        float lifeFade = 1.0 - smoothstep(LIFESPAN * 0.5, LIFESPAN, age);
+
+        float amp = envelope * wave * birthFade * lifeFade * INTENSITY;
+
+        if (dist > 0.0001) {
+          offset += (dir / dist) * amp;
+        }
+      }
+
+      vec2 sampleUv = uv + offset / uAspect;
+      vec4 color = texture2D(uTex, sampleUv);
+
+      // 波峰处极轻微的冷色高光，仅用于点亮波纹轮廓
+      float highlight = length(offset) * 16.0;
+      color.rgb += vec3(0.55, 0.7, 1.0) * highlight * color.a;
+
+      gl_FragColor = color;
+    }
+  `;
+
+  type Ripple = { x: number; y: number; birth: number };
+
+  function createShader(gl: WebGLRenderingContext, type: number, source: string) {
+    const shader = gl.createShader(type);
+    if (!shader) return null;
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+      console.warn("[portrait-ripple] shader compile failed:", gl.getShaderInfoLog(shader));
+      gl.deleteShader(shader);
+      return null;
+    }
+    return shader;
+  }
+
+  function createProgram(gl: WebGLRenderingContext, vert: string, frag: string) {
+    const vs = createShader(gl, gl.VERTEX_SHADER, vert);
+    const fs = createShader(gl, gl.FRAGMENT_SHADER, frag);
+    if (!vs || !fs) return null;
+    const program = gl.createProgram();
+    if (!program) return null;
+    gl.attachShader(program, vs);
+    gl.attachShader(program, fs);
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      console.warn("[portrait-ripple] program link failed:", gl.getProgramInfoLog(program));
+      return null;
+    }
+    return program;
+  }
+
+  function ensureImageLoaded(img: HTMLImageElement) {
+    return new Promise<void>((resolve, reject) => {
+      if (img.complete && img.naturalWidth > 0) return resolve();
+      img.addEventListener("load", () => resolve(), { once: true });
+      img.addEventListener("error", () => reject(new Error("portrait image failed")), {
+        once: true,
+      });
+    });
+  }
+
+  function setup(container: HTMLElement) {
+    const img = container.querySelector<HTMLImageElement>("[data-portrait-ripple-img]");
+    const canvas = container.querySelector<HTMLCanvasElement>("[data-portrait-ripple-canvas]");
+    if (!img || !canvas) return;
+
+    // 尊重用户偏好，同时跳过触屏/无 hover 场景（没有鼠标划过语义）
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (window.matchMedia("(hover: none), (pointer: coarse)").matches) return;
+
+    const gl =
+      (canvas.getContext("webgl", {
+        alpha: true,
+        antialias: true,
+        premultipliedAlpha: true,
+        preserveDrawingBuffer: false,
+      }) as WebGLRenderingContext | null) ||
+      (canvas.getContext("experimental-webgl") as WebGLRenderingContext | null);
+    if (!gl) return;
+
+    ensureImageLoaded(img)
+      .then(() => start(container, img, canvas, gl))
+      .catch(() => {
+        // 图片加载失败时回退到原 img（保持默认可见）
+      });
+  }
+
+  function start(
+    container: HTMLElement,
+    img: HTMLImageElement,
+    canvas: HTMLCanvasElement,
+    gl: WebGLRenderingContext,
+  ) {
+    // canvas 内部像素 buffer：兼顾清晰度与性能，clamp 到 1400px
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const MAX_BUFFER_WIDTH = 1400;
+    const targetW = Math.min(img.naturalWidth * dpr, MAX_BUFFER_WIDTH);
+    const scale = targetW / img.naturalWidth;
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+
+    const program = createProgram(gl, VERT, FRAG);
+    if (!program) return;
+    gl.useProgram(program);
+
+    // 全屏三角形（比 quad 少一个顶点，无额外裁剪成本）
+    const posLoc = gl.getAttribLocation(program, "aPos");
+    const buffer = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(
+      gl.ARRAY_BUFFER,
+      new Float32Array([-1, -1, 3, -1, -1, 3]),
+      gl.STATIC_DRAW,
+    );
+    gl.enableVertexAttribArray(posLoc);
+    gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    try {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+    } catch (err) {
+      // 极少数场景（如跨域图片被 CORS 拒绝）会走到这里，直接放弃
+      console.warn("[portrait-ripple] texImage2D failed:", err);
+      return;
+    }
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+    const uTex = gl.getUniformLocation(program, "uTex");
+    const uAspect = gl.getUniformLocation(program, "uAspect");
+    const uCount = gl.getUniformLocation(program, "uCount");
+    const uRipples = gl.getUniformLocation(program, "uRipples");
+    gl.uniform1i(uTex, 0);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+
+    const asp: [number, number] =
+      canvas.width >= canvas.height
+        ? [canvas.width / canvas.height, 1]
+        : [1, canvas.height / canvas.width];
+    gl.uniform2f(uAspect, asp[0], asp[1]);
+
+    const ripples: Ripple[] = [];
+    const rippleData = new Float32Array(MAX_RIPPLES * 3);
+    const LIFESPAN = 1.8;
+    const MIN_INTERVAL = 34; // ms，节流生成频率，避免高刷屏鼠标堆积过密
+
+    let lastRippleAt = 0;
+    const imgAspect = img.naturalWidth / img.naturalHeight;
+
+    function onPointerMove(event: PointerEvent | MouseEvent) {
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+
+      // canvas 通过 object-fit: contain + object-position: bottom center 显示，
+      // 需要还原图片在 rect 内的实际显示区，才能把鼠标坐标转成正确的图片 UV。
+      const rectAspect = rect.width / rect.height;
+      let dispW: number;
+      let dispH: number;
+      if (imgAspect > rectAspect) {
+        dispW = rect.width;
+        dispH = rect.width / imgAspect;
+      } else {
+        dispH = rect.height;
+        dispW = rect.height * imgAspect;
+      }
+      const offX = (rect.width - dispW) / 2; // center
+      const offY = rect.height - dispH; // bottom
+
+      const px = event.clientX - rect.left - offX;
+      const py = event.clientY - rect.top - offY;
+      if (px < 0 || px > dispW || py < 0 || py > dispH) return;
+
+      const now = performance.now();
+      if (now - lastRippleAt < MIN_INTERVAL) return;
+      lastRippleAt = now;
+
+      const u = px / dispW;
+      // canvas 用了 UNPACK_FLIP_Y_WEBGL=true，texture y 与 vUv y 都向上，
+      // 而鼠标坐标向下，因此这里翻转 y
+      const v = 1 - py / dispH;
+
+      if (ripples.length >= MAX_RIPPLES) ripples.shift();
+      ripples.push({ x: u, y: v, birth: now });
+    }
+
+    window.addEventListener("pointermove", onPointerMove, { passive: true });
+
+    // 页面不可见 / hero 出屏时暂停 RAF，避免无谓耗电
+    let running = true;
+    let visible = true;
+    let rafId = 0;
+
+    const io =
+      "IntersectionObserver" in window
+        ? new IntersectionObserver(
+            (entries) => {
+              for (const entry of entries) {
+                visible = entry.isIntersecting;
+              }
+              maybeLoop();
+            },
+            { threshold: 0.01 },
+          )
+        : null;
+    io?.observe(container);
+
+    document.addEventListener("visibilitychange", () => {
+      running = !document.hidden;
+      maybeLoop();
+    });
+
+    function render() {
+      const now = performance.now();
+
+      // 清理已过生命周期的老 ripple（保持数组紧凑）
+      while (ripples.length > 0 && (now - ripples[0].birth) / 1000 > LIFESPAN + 0.3) {
+        ripples.shift();
+      }
+
+      let count = 0;
+      for (let i = 0; i < ripples.length && count < MAX_RIPPLES; i++) {
+        const r = ripples[i];
+        const age = (now - r.birth) / 1000;
+        if (age > LIFESPAN) continue;
+        rippleData[count * 3 + 0] = r.x;
+        rippleData[count * 3 + 1] = r.y;
+        rippleData[count * 3 + 2] = age;
+        count++;
+      }
+
+      gl.uniform1i(uCount, count);
+      if (count > 0) {
+        gl.uniform3fv(uRipples, rippleData);
+      }
+
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+      if (running && visible) {
+        rafId = requestAnimationFrame(render);
+      } else {
+        rafId = 0;
+      }
+    }
+
+    function maybeLoop() {
+      if (running && visible && rafId === 0) {
+        rafId = requestAnimationFrame(render);
+      }
+    }
+
+    container.dataset.rippleReady = "true";
+    rafId = requestAnimationFrame(render);
+  }
+
+  function init() {
+    const containers = document.querySelectorAll<HTMLElement>("[data-portrait-ripple]");
+    containers.forEach(setup);
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init, { once: true });
+  } else {
+    init();
+  }
+</script>
+
+<style>
+  /* 主视觉外壳：继承原 .home-page__portrait 的定位，同时用 aspect-ratio 保证
+     wrapper 与 portrait 图片同比，img/canvas 都能自然贴合 */
+  .home-page__portrait {
+    position: absolute;
+    left: 32%;
+    bottom: 0;
+    height: 100svh;
+    min-height: 42rem;
+    aspect-ratio: 880 / 941;
+    filter: drop-shadow(0 0 70px rgba(80, 96, 210, 0.22));
+    opacity: 0.94;
+    pointer-events: none;
+  }
+
+  .portrait-ripple__image {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    object-position: bottom center;
+    transition: opacity 480ms ease;
+  }
+
+  .portrait-ripple__canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 480ms ease;
+  }
+
+  .portrait-ripple[data-ripple-ready="true"] .portrait-ripple__canvas {
+    opacity: 1;
+  }
+
+  .portrait-ripple[data-ripple-ready="true"] .portrait-ripple__image {
+    opacity: 0;
+  }
+
+  @media (max-width: 1180px) {
+    .home-page__portrait {
+      left: 38%;
+      opacity: 0.74;
+    }
+  }
+
+  @media (max-width: 1020px) {
+    .home-page__portrait {
+      top: 3.95rem;
+      left: auto;
+      right: -7rem;
+      bottom: auto;
+      width: 31rem;
+      height: auto;
+      min-height: 0;
+      opacity: 0.36;
+    }
+  }
+
+  @media (max-width: 760px) {
+    .home-page__portrait {
+      top: 3.85rem;
+      right: -8.5rem;
+      width: min(28rem, 118vw);
+      opacity: 0.26;
+    }
+  }
+</style>
