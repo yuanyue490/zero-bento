@@ -138,9 +138,14 @@ const { image, alt = "" } = Astro.props;
     const canvas = container.querySelector<HTMLCanvasElement>("[data-portrait-ripple-canvas]");
     if (!img || !canvas) return;
 
-    // 尊重用户偏好，同时跳过触屏/无 hover 场景（没有鼠标划过语义）
+    // 尊重用户偏好，同时跳过触屏/无 hover / 省流场景
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     if (window.matchMedia("(hover: none), (pointer: coarse)").matches) return;
+    if (window.matchMedia("(prefers-reduced-data: reduce)").matches) return;
+
+    const connection = (navigator as Navigator & { connection?: { saveData?: boolean } })
+      .connection;
+    if (connection?.saveData) return;
 
     const gl =
       (canvas.getContext("webgl", {
@@ -265,6 +270,7 @@ const { image, alt = "" } = Astro.props;
 
       if (ripples.length >= MAX_RIPPLES) ripples.shift();
       ripples.push({ x: u, y: v, birth: now });
+      maybeLoop();
     }
 
     window.addEventListener("pointermove", onPointerMove, { passive: true });
@@ -321,7 +327,8 @@ const { image, alt = "" } = Astro.props;
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-      if (running && visible) {
+      const hasActiveRipples = count > 0;
+      if (running && visible && hasActiveRipples) {
         rafId = requestAnimationFrame(render);
       } else {
         rafId = 0;
@@ -335,7 +342,7 @@ const { image, alt = "" } = Astro.props;
     }
 
     container.dataset.rippleReady = "true";
-    rafId = requestAnimationFrame(render);
+    render();
   }
 
   function init() {

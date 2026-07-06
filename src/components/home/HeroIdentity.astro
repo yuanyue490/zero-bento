@@ -22,7 +22,10 @@ const { eyebrow, name, titleImage, signatureImage, statement, lines, locationLab
       titleImage ? (
         <img src={titleImage} alt={name} class="hero-identity__title-image" />
       ) : (
-        <HeroTitleShimmer client:load name={name} />
+        <div class="hero-identity__title-stack" data-title-stack>
+          <h1 class="hero-identity__title hero-identity__title--base">{name}</h1>
+          <HeroTitleShimmer client:only="react" name={name} />
+        </div>
       )
     }
     {
@@ -87,6 +90,38 @@ const { eyebrow, name, titleImage, signatureImage, statement, lines, locationLab
   .hero-identity__title-wrap {
     position: relative;
     margin-top: 1.15rem;
+  }
+
+  .hero-identity__title-stack {
+    position: relative;
+    display: inline-block;
+  }
+
+  :global(.hero-identity__title-shimmer-wrap) {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0;
+  }
+
+  .hero-identity__title-stack[data-shimmer-ready] :global(.hero-identity__title-shimmer-wrap) {
+    opacity: 1;
+  }
+
+  @media (hover: none), (pointer: coarse), (prefers-reduced-motion: reduce), (prefers-reduced-data: reduce) {
+    :global(.hero-identity__title-shimmer-wrap) {
+      display: none;
+    }
+  }
+
+  :global(.hero-identity__title--shimmer) {
+    display: block !important;
+    width: 100%;
+    height: 100%;
+  }
+
+  .hero-identity__title-stack[data-shimmer-ready] :global(.hero-identity__title--base) {
+    visibility: hidden;
   }
 
   :global(.hero-identity__title) {
