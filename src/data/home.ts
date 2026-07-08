@@ -29,8 +29,8 @@ export const homeAbout = {
   lines: [
     "一名互联网产品设计师",
     "运营公众号《重启视觉》",
-    "商业与设计的平衡者",
-    "持续创新，长期主义",
+    "通过设计提升企业的用户体验",
+    "持续分享，提供化繁为简的解决方案",
   ],
   href: "/blog",
 };
@@ -45,7 +45,7 @@ export const homeAboutDetail = {
     "AI设计",
     "三维设计",
     "用户体验",
-    "项目管理",
+    "数字孪生",
   ],
   paragraphs: [
     "多元化的设计工具构建出了我的技能体系，广泛的调研和分析推动着我不断进步。",
@@ -67,7 +67,7 @@ export const homeSkills = [
   "AI设计",
   "三维设计",
   "用户体验",
-  "项目管理",
+  "数字孪生",
 ];
 
 export const fallbackSelectedWorks = [
