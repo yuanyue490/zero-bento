@@ -72,11 +72,11 @@ export const homeSkills = [
 
 export const fallbackSelectedWorks = [
   {
-    title: "Claude Design",
-    subtitle: "Prompt Analysis",
+    title: "SeatMaply",
+    subtitle: "Online Seating Editor",
     year: "2026",
-    href: "/blog/claude-design-prompts",
-    image: "/lab/claude-design-guide-preview.png",
+    href: "https://seatmaply.com/",
+    image: "/lab/seatmaply-preview.jpg",
   },
   {
     title: "IconCook",
